@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Embroidery Tool</title>
+  <link rel="stylesheet" href="style.css">
+  <script defer src="pes.js"></script>
+  <script defer src="digitize.js"></script>
+  <script defer src="app.js"></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand"><span class="brand-mark" aria-hidden="true"></span> Embroidery Tool</div>
+    <button id="inspect" class="button outline compact" type="button">Inspect PES</button>
+  </header>
+
+  <main>
+    <div class="intro">
+      <h1>Image to embroidery</h1>
+      <p>Digitize a JPEG, PNG, or BMP and export a PES stitch file.</p>
+    </div>
+
+    <div class="layout">
+      <aside class="sidebar panel">
+        <section class="upload" id="drop-zone" aria-label="Image upload">
+          <button type="button" class="button outline" id="open-image">Choose image</button>
+          <span>or drop an image here</span>
+          <button type="button" class="text-button" id="example">Try the sample image</button>
+        </section>
+        <input type="file" id="image-file" accept=".jpeg,.jpg,.png,.bmp,image/jpeg,image/png,image/bmp,image/x-ms-bmp" hidden>
+        <input type="file" id="pes-file" accept=".pes" hidden>
+
+        <form id="settings">
+          <h2>Stitch settings</h2>
+          <div class="fields">
+            <label class="full">Hoop size
+              <select id="hoop">
+                <option value="100,100">100 × 100 mm</option>
+                <option value="130,180">130 × 180 mm</option>
+                <option value="160,260">160 × 260 mm</option>
+                <option value="200,300">200 × 300 mm</option>
+              </select>
+            </label>
+            <label>Longest side <span class="unit">mm</span>
+              <input id="size" type="number" min="10" max="300" step="0.1" value="80" required>
+            </label>
+            <label>Max. colors
+              <input id="colors" type="number" min="1" max="12" step="1" value="5" required>
+            </label>
+            <label>Row spacing <span class="unit">mm</span>
+              <input id="spacing" type="number" min="0.3" max="1.5" step="0.05" value="0.45" required>
+            </label>
+            <label>Stitch length <span class="unit">mm</span>
+              <input id="length" type="number" min="1.5" max="5" step="0.1" value="3" required>
+            </label>
+          </div>
+          <div class="options">
+            <label><input id="underlay" type="checkbox" checked> Add fill underlay</label>
+            <label><input id="white" type="checkbox" checked> Remove light edge background</label>
+          </div>
+          <button class="button primary" id="generate" type="submit">Update stitch preview</button>
+        </form>
+        <section class="inspect-note" id="inspect-note" hidden>
+          <h2>PES inspection</h2>
+          <dl id="pes-details"></dl>
+        </section>
+      </aside>
+
+      <section class="panel workspace" aria-label="Design workspace">
+        <div class="workspace-header">
+          <div class="document">
+            <h2 id="file-name">Stitch preview</h2>
+            <p id="file-info">Choose an image to begin</p>
+          </div>
+          <button class="button primary compact" id="download" type="button" disabled>Download PES</button>
+        </div>
+        <div class="view-toolbar">
+          <div class="view-switch" aria-label="Preview mode">
+            <button id="show-stitches" type="button" aria-pressed="true">Stitches</button>
+            <button id="show-source" type="button" aria-pressed="false">Source image</button>
+          </div>
+          <label id="travel-option"><input id="show-travel" type="checkbox"> Show jumps</label>
+        </div>
+        <div class="preview" id="stage">
+          <canvas id="preview" role="img" aria-label="Preview of the design"></canvas>
+          <p id="empty-preview" hidden>Open an image or a PES file to see it here.</p>
+          <span class="scale" id="scale" hidden><span aria-hidden="true"></span><b>10 mm</b></span>
+        </div>
+        <div class="status" id="status" role="status" aria-live="polite" hidden></div>
+        <dl class="stats">
+          <div><dt>Stitched size</dt><dd id="stat-size">—</dd></div>
+          <div><dt>Stitches</dt><dd id="stat-stitches">—</dd></div>
+          <div><dt>Color blocks</dt><dd id="stat-colors">—</dd></div>
+          <div><dt>Travel moves</dt><dd id="stat-jumps">—</dd></div>
+        </dl>
+        <div class="thread-section">
+          <h3>Thread order</h3>
+          <ol class="threads" id="threads"></ol>
+        </div>
+      </section>
+    </div>
+    <footer>Files stay on this device. Test new designs on scrap fabric before sewing the final piece.</footer>
+  </main>
+</body>
+</html>
