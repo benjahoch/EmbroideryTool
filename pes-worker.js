@@ -10,3 +10,5 @@ self.onmessage = ({ data }) => {
     self.postMessage({ error: error.message });
   }
 };
+
+self.postMessage({ ready: true });

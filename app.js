@@ -192,46 +192,65 @@
     }
   }
 
+  function inspectPesInWorker(worker, data) {
+    return new Promise((resolve, reject) => {
+      const startupTimeout = setTimeout(stop, 5_000);
+
+      function finish() {
+        clearTimeout(startupTimeout);
+        worker.onmessage = worker.onerror = worker.onmessageerror = null;
+        worker.terminate();
+        cancelPesWorker = null;
+      }
+      function stop() {
+        finish();
+        resolve(null);
+      }
+      function fail() {
+        finish();
+        reject(new Error('The PES inspector stopped unexpectedly. Reload the page and try again.'));
+      }
+      function receiveDesign({ data: result }) {
+        finish();
+        if (result?.design) resolve(result.design);
+        else reject(new Error(result?.error ?? 'The PES inspector did not return a design.'));
+      }
+
+      cancelPesWorker = stop;
+      worker.onerror = worker.onmessageerror = stop;
+      worker.onmessage = ({ data: result }) => {
+        if (result?.ready !== true) { stop(); return; }
+        clearTimeout(startupTimeout);
+        worker.onmessage = receiveDesign;
+        worker.onerror = worker.onmessageerror = fail;
+        // Keep the input available for the batched reader until the worker has loaded the parser.
+        try { worker.postMessage(data, [data]); }
+        catch (error) { finish(); reject(error); }
+      };
+    });
+  }
+
   async function inspectPes(data, ticket) {
     let worker;
     // Browsers can restrict loading a worker script from a file: page.
     if (location.protocol !== 'file:' && typeof Worker === 'function') {
       try { worker = new Worker('pes-worker.js'); }
       catch (error) {
-        if (error.name !== 'SecurityError') throw error;
+        if (error.name !== 'SecurityError' && error.name !== 'NetworkError') throw error;
       }
     }
-    if (!worker) {
-      const reader = Pes.readSteps(new Uint8Array(data));
-      while (ticket === state.load) {
-        const batch = reader.next();
-        if (batch.done) return batch.value;
-        await new Promise(resolve => setTimeout(resolve, 0));
-      }
-      return null;
+    if (worker) {
+      const design = await inspectPesInWorker(worker, data);
+      if (design !== null || ticket !== state.load) return design;
     }
 
-    return new Promise((resolve, reject) => {
-      function finish() {
-        worker.onmessage = worker.onerror = worker.onmessageerror = null;
-        worker.terminate();
-        cancelPesWorker = null;
-      }
-      function fail() {
-        finish();
-        reject(new Error('The PES inspector stopped unexpectedly. Reload the page and try again.'));
-      }
-      cancelPesWorker = () => { finish(); resolve(null); };
-      worker.onmessage = ({ data: result }) => {
-        finish();
-        if (result.error) reject(new Error(result.error));
-        else resolve(result.design);
-      };
-      worker.onerror = fail;
-      worker.onmessageerror = fail;
-      try { worker.postMessage(data, [data]); }
-      catch (error) { finish(); reject(error); }
-    });
+    const reader = Pes.readSteps(new Uint8Array(data));
+    while (ticket === state.load) {
+      const batch = reader.next();
+      if (batch.done) return batch.value;
+      await new Promise(resolve => setTimeout(resolve, 0));
+    }
+    return null;
   }
 
   async function loadPes(file) {
