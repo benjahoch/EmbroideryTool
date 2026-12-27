@@ -74,15 +74,18 @@ input[type='checkbox'] { margin: 0; width: 15px; height: 15px; accent-color: var
   background: transparent; padding: 4px 9px; font-size: 12px; font-weight: 600; }
 .view-switch button[aria-pressed='true'] { background: #fff; color: var(--green); border-color: #dbe3da; }
 .preview { position: relative; height: clamp(310px, 46vh, 540px); overflow: hidden; border-radius: 9px;
+  --grid: #e3e9df70;
   border: 1px solid #d8e2d5; background-color: #f5f7f1;
-  background-image: linear-gradient(#e3e9df70 1px, transparent 1px), linear-gradient(90deg, #e3e9df70 1px, transparent 1px);
+  background-image: linear-gradient(var(--grid) 1px, transparent 1px), linear-gradient(90deg, var(--grid) 1px, transparent 1px);
   background-size: 19px 19px; background-position: center; }
+.preview.stitch-view { --grid: #34423718; background-color: #a1a9a1; }
 .preview canvas { width: 100%; height: 100%; display: block; }
 #empty-preview { position: absolute; inset: 0; display: grid; place-items: center;
   padding: 10px; text-align: center; color: var(--muted); font-size: 13px; }
 .scale { position: absolute; left: 13px; bottom: 12px; display: flex; flex-direction: column; gap: 4px;
   color: #475b4d; font-size: 10px; text-align: center; }
 .scale span { display: block; height: 5px; border: 1px solid #657a6b; border-top: 0; }
+.stitch-view .scale, .stitch-view .scale span { color: #26372e; border-color: currentColor; }
 .scale b { font-weight: 600; }
 .status { padding: 9px 10px; margin-top: 9px; border-radius: 6px; font-size: 13px; color: #315340; background: #edf3e9; }
 .status.error { color: #762f21; background: #fae9e3; }
