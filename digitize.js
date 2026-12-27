@@ -308,6 +308,55 @@ globalThis.Digitizer = (() => {
     return paths;
   }
 
+  function shortenJumps(runs, startPosition) {
+    const jump = (from, to) => Math.sqrt((from.x - to.x) ** 2 + (from.y - to.y) ** 2);
+    let longest = 0;
+    for (let i = 0; i < runs.length; i++) {
+      longest = Math.max(longest, jump(runs[i - 1]?.end ?? startPosition, runs[i].start));
+    }
+
+    // Reversing a span and each run in it changes only the two jumps at its ends.
+    // Keep stitched connections intact and preserve the order of the underlay, fill and colors.
+    for (let pass = 0; pass < 6; pass++) {
+      let changed = false;
+      for (let start = 0; start < runs.length;) {
+        if (runs[start].fixed) { start++; continue; }
+        let end = start + 1;
+        while (runs[end]?.layer === runs[start].layer && !runs[end].fixed) end++;
+        // Limit the search on artwork with thousands of separate runs.
+        const span = Math.max(32, Math.floor(60000 / (end - start)));
+        for (let i = start; i < end; i++) {
+          const from = runs[i - 1]?.end ?? startPosition;
+          const first = runs[i];
+          const entry = jump(from, first.start);
+          const limit = Math.min(end, i + span);
+          let best = -1, saved = 0.001;
+          for (let j = i; j < limit; j++) {
+            const last = runs[j], to = runs[j + 1]?.start;
+            const exit = to ? jump(last.end, to) : 0;
+            const newEntry = jump(from, last.end);
+            const newExit = to ? jump(first.start, to) : 0;
+            const improvement = entry + exit - newEntry - newExit;
+            if (improvement <= saved || Math.max(newEntry, newExit) > longest) continue;
+            best = j; saved = improvement;
+          }
+          if (best === -1) continue;
+          for (let left = i, right = best; left < right; left++, right--) {
+            [runs[left], runs[right]] = [runs[right], runs[left]];
+          }
+          for (let j = i; j <= best; j++) {
+            const run = runs[j];
+            [run.start, run.end] = [run.end, run.start];
+            run.reversed = !run.reversed;
+          }
+          changed = true;
+        }
+        start = end;
+      }
+      if (!changed) break;
+    }
+  }
+
   function convert(image, settings) {
     const { width, height } = image;
     const occupied = extractPixels(image, settings.removeWhite);
@@ -320,15 +369,19 @@ globalThis.Digitizer = (() => {
     const toUnits = 10 / pixelsPerMm;
     const originX = (extent.x0 + extent.x1) / 2, originY = (extent.y0 + extent.y1) / 2;
     const maxStitch = settings.length * 10;
-    const commands = [], threads = [];
-    let stitchCount = 0, pathCount = 0, last = null, lastRow = null;
+    const runs = [], threads = [];
+    // PES travel starts at the top-left of the stitched bounds.
+    const startPosition = { x: Infinity, y: Infinity };
+    let stitchCount = 0, pathCount = 0, layer = 0, last = null, lastRow = null, run = null;
 
     function addStitch(x, y, color, anchor = false) {
       x = Math.round(x); y = Math.round(y);
       if (!anchor && x === last.x && y === last.y) return;
       if (++stitchCount > 125000) throw new Error('This design exceeds 125,000 stitches. Try a smaller size, wider row spacing, or simpler artwork.');
       last = { kind: 'stitch', x, y, color };
-      commands.push(last);
+      run.stitches.push(last);
+      startPosition.x = Math.min(startPosition.x, x);
+      startPosition.y = Math.min(startPosition.y, y);
     }
 
     function sewTo(x, y, color, stagger = 0) {
@@ -353,6 +406,7 @@ globalThis.Digitizer = (() => {
     }
 
     function sewPaths(paths, vertical, color, mask, index) {
+      layer++;
       pathCount += paths.length;
       if (pathCount > 8500) throw new Error('This design has too many disconnected paths. Use fewer colors or simplify the image.');
       const point = (x, y) => vertical ? [(y - originX) * toUnits, (x - originY) * toUnits] :
@@ -390,10 +444,13 @@ globalThis.Digitizer = (() => {
         if (!connector) {
           if (lastRow) tack(lastRow.end, lastRow.start, color);
           const [x, y] = rows[0].start.map(Math.round);
-          commands.push({ kind: last ? 'trim' : 'jump', x, y, color });
+          run = { layer, stitches: [], fixed: false, reversed: false };
+          runs.push(run);
           addStitch(x, y, color, true);
           tack(rows[0].start, rows[0].end, color);
         } else {
+          // A run sewn continuously from underlay into fill has to stay at their boundary.
+          if (run.layer !== layer) run.fixed = true;
           if (connector.waypoint) sewTo(...connector.waypoint, color);
           sewTo(...rows[0].start, color);
         }
@@ -414,7 +471,6 @@ globalThis.Digitizer = (() => {
       const fill = makePaths(labels, width, height, index, pixelsPerMm, settings.spacing, false);
       if (!fill.length) continue;
       const color = threads.length;
-      if (last) commands.push({ kind: 'color', x: last.x, y: last.y, color });
       threads.push(colors[index]);
       if (interior) {
         const underlay = makePaths(interior, width, height, index, pixelsPerMm, Math.max(1.5, settings.spacing * 3), true);
@@ -425,6 +481,24 @@ globalThis.Digitizer = (() => {
       lastRow = null;
     }
     if (!stitchCount) throw new Error('No areas are wide enough to stitch. Increase the design size or choose bolder artwork.');
+
+    for (const run of runs) {
+      run.start = run.stitches[0];
+      run.end = run.stitches.at(-1);
+    }
+    shortenJumps(runs, startPosition);
+
+    const commands = [];
+    let previous = null;
+    for (const { stitches, start, end, reversed } of runs) {
+      if (previous && previous.color !== start.color) {
+        commands.push({ kind: 'color', x: previous.x, y: previous.y, color: start.color });
+      }
+      commands.push({ ...start, kind: previous ? 'trim' : 'jump' });
+      if (reversed) stitches.reverse();
+      for (const stitch of stitches) commands.push(stitch);
+      previous = end;
+    }
     return { commands, threads, bounds: Pes.measure(commands), version: '6' };
   }
 
