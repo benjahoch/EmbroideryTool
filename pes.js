@@ -8,6 +8,8 @@ globalThis.Pes = (() => {
     'd15400 66ba49 134a46 878787 d8ccc6 435607 fdd9de f993bc 003822 b2afd4 686ab0 efe3b9 f73866 ' +
     'b54b64 132b1a c70156 fe9e32 a8deeb 00673e 4e2990 2f7e20 ffcccc ffd911 095ba6 f0f970 e3f35b ' +
     'ff9900 fff08d ffc8c8').split(' ').map(hex => hex.match(/../g).map(byte => parseInt(byte, 16)));
+  const maxInspectionCommands = 150_000;
+  const inspectionBatchSize = 4_096;
   const asText = new TextDecoder();
   const asBytes = new TextEncoder();
   const textAt = (bytes, at, length) => asText.decode(bytes.subarray(at, at + length));
@@ -69,6 +71,13 @@ globalThis.Pes = (() => {
   }
 
   function read(bytes) {
+    const reader = readSteps(bytes);
+    let batch = reader.next();
+    while (!batch.done) batch = reader.next();
+    return batch.value;
+  }
+
+  function* readSteps(bytes) {
     const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
     const signature = textAt(bytes, 0, 8);
     if (!/^#PES\d{4}$/.test(signature) || bytes.length < 12) {
@@ -103,6 +112,10 @@ globalThis.Pes = (() => {
     while (cursor < end) {
       const first = bytes[cursor++];
       if (first === 0xff) { ended = true; break; }
+      if (commands.length === maxInspectionCommands) {
+        throw new Error('This PES file exceeds the 150,000-command inspection limit.');
+      }
+      if (commands.length && commands.length % inspectionBatchSize === 0) yield;
       if (first === 0xfe && cursor + 1 < end && bytes[cursor] === 0xb0) {
         cursor += 2;
         if (++color >= colorCount) throw new Error('The stitch commands refer to a missing thread color.');
@@ -305,5 +318,5 @@ globalThis.Pes = (() => {
     return out.finish();
   }
 
-  return { read, write, measure };
+  return { read, readSteps, write, measure };
 })();

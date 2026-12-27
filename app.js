@@ -6,6 +6,7 @@
   const settings = get('settings');
   const stage = get('stage');
   const state = { mode: 'image', view: 'stitches', file: null, source: null, design: null, exported: null, load: 0 };
+  let cancelPesWorker = null;
   const format = new Intl.NumberFormat();
   const millimeters = value => (value / 10).toFixed(1);
   const hexColor = rgb => '#' + rgb.map(channel => channel.toString(16).padStart(2, '0')).join('').toUpperCase();
@@ -153,8 +154,14 @@
   });
   settings.addEventListener('submit', event => { event.preventDefault(); generate(); });
 
-  async function loadImage(file) {
+  function beginLoad() {
     const ticket = ++state.load;
+    cancelPesWorker?.();
+    return ticket;
+  }
+
+  async function loadImage(file) {
+    const ticket = beginLoad();
     try {
       if (file.size > 50 * 1024 ** 2) throw new Error('Choose a JPEG, PNG, or BMP file smaller than 50 MB.');
       const bytes = new Uint8Array(await file.slice(0, 8).arrayBuffer());
@@ -185,13 +192,56 @@
     }
   }
 
+  async function inspectPes(data, ticket) {
+    let worker;
+    // Browsers can restrict loading a worker script from a file: page.
+    if (location.protocol !== 'file:' && typeof Worker === 'function') {
+      try { worker = new Worker('pes-worker.js'); }
+      catch (error) {
+        if (error.name !== 'SecurityError') throw error;
+      }
+    }
+    if (!worker) {
+      const reader = Pes.readSteps(new Uint8Array(data));
+      while (ticket === state.load) {
+        const batch = reader.next();
+        if (batch.done) return batch.value;
+        await new Promise(resolve => setTimeout(resolve, 0));
+      }
+      return null;
+    }
+
+    return new Promise((resolve, reject) => {
+      function finish() {
+        worker.onmessage = worker.onerror = worker.onmessageerror = null;
+        worker.terminate();
+        cancelPesWorker = null;
+      }
+      function fail() {
+        finish();
+        reject(new Error('The PES inspector stopped unexpectedly. Reload the page and try again.'));
+      }
+      cancelPesWorker = () => { finish(); resolve(null); };
+      worker.onmessage = ({ data: result }) => {
+        finish();
+        if (result.error) reject(new Error(result.error));
+        else resolve(result.design);
+      };
+      worker.onerror = fail;
+      worker.onmessageerror = fail;
+      try { worker.postMessage(data, [data]); }
+      catch (error) { finish(); reject(error); }
+    });
+  }
+
   async function loadPes(file) {
-    const ticket = ++state.load;
+    const ticket = beginLoad();
     try {
       if (file.size > 12 * 1024 ** 2) throw new Error('Choose a PES file smaller than 12 MB.');
       const data = await file.arrayBuffer();
       if (ticket !== state.load) return;
-      const design = Pes.read(new Uint8Array(data));
+      const design = await inspectPes(data, ticket);
+      if (ticket !== state.load) return;
       Object.assign(state, { mode: 'pes', view: 'stitches', source: null, exported: null, design, file: { name: file.name } });
       const details = { 'Format signature': design.signature, 'PEC offset': format.format(design.pec) + ' bytes',
         'Color changes': format.format(design.bounds.stops), 'Trim moves': format.format(design.bounds.trims),
@@ -242,7 +292,7 @@
   }
 
   function showExample() {
-    state.load++;
+    beginLoad();
     const image = newCanvas(580, 580);
     const ctx = image.getContext('2d', { willReadFrequently: true });
     function fill(color, path) { ctx.fillStyle = color; ctx.fill(new Path2D(path)); }
