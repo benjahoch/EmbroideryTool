@@ -5,11 +5,11 @@ Open [index.html](index.html) in a current version of Edge, Chrome, or Firefox. 
 ## Convert an image
 
 1. Choose a JPEG, PNG, or BMP. Use the built-in flower to try the controls.
-2. Match the hoop setting to your machine’s usable embroidery field. Set the longest side in millimeters and the maximum number of thread colors.
+2. Match the hoop setting to your machine’s usable embroidery field. Set the longest side in millimeters and the maximum number of thread colors. Fill rows default to 0.3 mm spacing.
 3. Select **Update stitch preview** after changing settings. Use **Source image**, **Stitches**, and **Show jumps** to check the design, dimensions, and thread order.
 4. Select **Download PES**. Test the design on scrap fabric with the stabilizer you intend to use.
 
-Transparent pixels are skipped. **Remove light edge background** also removes near-white areas connected to the edge of the image. Turn it off to stitch a light background. Lines and tiny details can disappear during digitizing, especially at small sizes. Flat artwork with separated colors works best. The hex swatches describe the file’s thread colors, so choose the physical thread that best matches each swatch.
+Transparent pixels are skipped. For images with an opaque border, **Remove light edge background** can remove a light neutral backdrop or a baked-in light checkerboard connected to the edge. Turn it off to stitch the background. The stitch preview uses a darker grid to make pale thread easier to see. Lines and tiny details can disappear during digitizing, especially at small sizes. Flat artwork with separated colors works best. The hex swatches describe the file’s thread colors, so choose the physical thread that best matches each swatch.
 
 ## Inspect a design
 
@@ -29,5 +29,5 @@ Select **Inspect PES** and open `GengarPokedoll_4in.PES`. The app reads its embe
 ## Format and digitizing notes
 
 - PES has a versioned header that points to a PEC block. PEC carries the machine commands as relative movements in tenths of a millimeter, plus a thread index list and thumbnails. PES v6 can also retain an RGB thread chart and stitch objects for embroidery software. The app writes PES v6 with stitch objects, a thread chart, and an embedded PEC block. [libpes PES format](https://github.com/frno7/libpes/wiki/PES-format), [libpes PEC layout](https://github.com/frno7/libpes/wiki/PEC-section), [pyembroidery PES writer](https://github.com/EmbroidePy/pyembroidery/blob/main/pyembroidery/PesWriter.py)
-- The converter reduces the image to a selectable number of colors and uses alternating fill rows with staggered needle placements. It can add a looser perpendicular underlay inset from each region’s edge. The image-derived fill may need manual digitizing for satin lettering, outline work, or fabric-specific pull compensation. [Ink/Stitch digitizing workflow](https://inkstitch.org/docs/workflow/), [Ink/Stitch fill stitch reference](https://inkstitch.org/docs/stitches/fill-stitch/)
+- The converter reduces the image to a selectable number of colors and uses alternating fill rows with staggered needle placements. It joins nearby paths when the connecting stitches can stay within the same thread color’s region. It can add a looser perpendicular underlay inset from each region’s edge. The image-derived fill may need manual digitizing for satin lettering, outline work, or fabric-specific pull compensation. [Ink/Stitch digitizing workflow](https://inkstitch.org/docs/workflow/), [Ink/Stitch fill stitch reference](https://inkstitch.org/docs/stitches/fill-stitch/)
 - The supplied PES was decoded successfully. JPEG, PNG, and BMP were each loaded in Edge, exported, and read back as PES. Physical stitch-out and specific machine models remain untested.

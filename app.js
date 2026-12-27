@@ -37,6 +37,7 @@
     const { design, source, view } = state;
     const showingSource = source && view === 'source';
     get('empty-preview').hidden = !!(showingSource || design);
+    stage.classList.toggle('stitch-view', !!design && !showingSource);
     const scale = get('scale');
     scale.hidden = true;
 
@@ -77,7 +78,7 @@
     }
     paths.forEach((path, i) => { context.strokeStyle = hexColor(threads[i]); context.stroke(path); });
     if (showTravel) {
-      context.lineWidth = 1; context.strokeStyle = '#af4b3c'; context.setLineDash([4, 3]);
+      context.lineWidth = 1; context.strokeStyle = '#692b20'; context.setLineDash([4, 3]);
       context.stroke(travel); context.setLineDash([]);
     }
     const bar = 100 * fit;
