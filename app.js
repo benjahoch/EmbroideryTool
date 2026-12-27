@@ -154,9 +154,10 @@
   });
   settings.addEventListener('submit', event => { event.preventDefault(); generate(); });
 
-  function beginLoad() {
+  function beginLoad(statusText = '') {
     const ticket = ++state.load;
     cancelPesWorker?.();
+    message(statusText);
     return ticket;
   }
 
@@ -254,7 +255,7 @@
   }
 
   async function loadPes(file) {
-    const ticket = beginLoad();
+    const ticket = beginLoad('Inspecting PES…');
     try {
       if (file.size > 12 * 1024 ** 2) throw new Error('Choose a PES file smaller than 12 MB.');
       const data = await file.arrayBuffer();
