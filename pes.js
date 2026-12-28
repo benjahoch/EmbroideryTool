@@ -23,6 +23,13 @@ globalThis.Pes = (() => {
     const view = new DataView(bytes.buffer, bytes.byteOffset, end);
     let offset = 16;
     function skipString() { offset += view.getUint8(offset) + 1; }
+    function readString() {
+      const length = view.getUint8(offset++);
+      if (offset + length > end) throw new RangeError('The PES thread text is truncated.');
+      const value = textAt(bytes, offset, length);
+      offset += length;
+      return value;
+    }
     function u16() { const value = view.getUint16(offset, true); offset += 2; return value; }
     try {
       for (let i = 0; i < 5; i++) skipString();
@@ -35,17 +42,15 @@ globalThis.Pes = (() => {
       if (!count || count > 255) return null;
       const chart = [];
       for (let i = 0; i < count; i++) {
-        skipString();
-        const color = [view.getUint8(offset), view.getUint8(offset + 1), view.getUint8(offset + 2)];
+        const code = readString();
+        const rgb = [view.getUint8(offset), view.getUint8(offset + 1), view.getUint8(offset + 2)];
         offset += 8;
-        skipString(); skipString(); skipString();
-        if (offset > end) return null;
-        chart.push(color);
+        chart.push({ code, rgb, name: readString(), brand: readString(), chart: readString() });
       }
       if (chart.length >= indices.length) return chart.slice(0, indices.length);
       const mapped = new Map();
       return indices.map(index => {
-        if (!mapped.has(index)) mapped.set(index, chart.shift() ?? palette[index]);
+        if (!mapped.has(index)) mapped.set(index, chart.shift() ?? { rgb: palette[index] });
         return mapped.get(index);
       });
     } catch (error) {
@@ -94,7 +99,8 @@ globalThis.Pes = (() => {
     if (colorCount === 256) throw new Error('The PEC section does not contain a thread palette.');
     const indices = Array.from(bytes.subarray(pec + 49, pec + 49 + colorCount), index => index % palette.length);
     const chart = readThreadChart(bytes, pec, version, indices);
-    const threads = chart ?? indices.map(index => palette[index]);
+    const threads = chart ? chart.map(thread => thread.rgb) : indices.map(index => palette[index]);
+    const threadReferences = chart?.map((thread, i) => ({ ...thread, pecIndex: indices[i] }));
     const end = block + bytes[block + 2] + (bytes[block + 3] << 8) + (bytes[block + 4] << 16);
     let cursor = block + 16;
     if (end <= cursor || end > bytes.length) throw new Error('The PEC stitch block is truncated.');
@@ -132,7 +138,7 @@ globalThis.Pes = (() => {
     if (!ended) throw new Error('The PEC stitch block is missing its end marker.');
     if (color + 1 !== colorCount) throw new Error('The PEC thread and color change counts disagree.');
     return { name, signature, version: version === '0001' ? '1' : String(Number(version) / 10),
-      threads, commands, bounds: measure(commands), pec, embeddedColors: !!chart };
+      threads, threadReferences, commands, bounds: measure(commands), pec, embeddedColors: !!chart };
   }
 
   class Bytes {
@@ -152,17 +158,23 @@ globalThis.Pes = (() => {
     finish() { return Uint8Array.from(this.data); }
   }
 
-  function paletteIndices(threads) {
+  function paletteIndices(threads, references) {
     const options = [];
+    const result = new Array(threads.length).fill(0);
+    const used = new Set();
     threads.forEach((rgb, thread) => {
+      const index = references?.[thread]?.pecIndex;
+      if (Number.isInteger(index) && index > 0 && index < palette.length && !used.has(index)) {
+        result[thread] = index;
+        used.add(index);
+        return;
+      }
       for (let i = 1; i < palette.length; i++) {
         const [r, g, b] = palette[i].map((value, channel) => rgb[channel] - value);
         options.push({ thread, index: i, distance: 2 * r * r + 4 * g * g + 3 * b * b });
       }
     });
     options.sort((a, b) => a.distance - b.distance);
-    const result = new Array(threads.length).fill(0);
-    const used = new Set();
     for (const { thread, index } of options) {
       if (result[thread] || used.has(index)) continue;
       result[thread] = index;
@@ -291,7 +303,7 @@ globalThis.Pes = (() => {
   }
 
   function write(design, filename, hoop) {
-    const { threads, bounds } = design;
+    const { threads, threadReferences, bounds } = design;
     if (!threads.length || threads.length > 12) throw new Error('Choose between 1 and 12 thread colors.');
     if (bounds.width > hoop[0] * 10 || bounds.height > hoop[1] * 10) {
       throw new Error(`The design exceeds the ${hoop[0]} × ${hoop[1]} mm hoop. Reduce the size or select a larger hoop.`);
@@ -307,14 +319,17 @@ globalThis.Pes = (() => {
     [1, 0, 0, 1, 0, 0].forEach(value => out.float(value));
     out.pad(6);
     out.int(threads.length);
-    for (const rgb of threads) {
-      out.byte(0); rgb.forEach(value => out.byte(value)); out.byte(0); out.int(10, 4);
-      out.string('#' + rgb.map(value => value.toString(16).padStart(2, '0')).join('').toUpperCase());
-      out.pad(2);
-    }
+    threads.forEach((rgb, i) => {
+      const reference = threadReferences?.[i];
+      out.string(reference?.code ?? '');
+      rgb.forEach(value => out.byte(value)); out.byte(0); out.int(10, 4);
+      out.string(reference?.name ?? '#' + rgb.map(value => value.toString(16).padStart(2, '0')).join('').toUpperCase());
+      out.string(reference?.brand ?? '');
+      out.string(reference?.chart ?? '');
+    });
     writeObjects(out, commands, bounds, hoop, threads.length);
     out.patch(8, out.length, 4);
-    writePec(out, commands, bounds, name, paletteIndices(threads), threads);
+    writePec(out, commands, bounds, name, paletteIndices(threads, threadReferences), threads);
     return out.finish();
   }
 
