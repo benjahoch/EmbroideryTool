@@ -105,12 +105,17 @@
     get('stat-stitches').textContent = b ? format.format(b.stitches) : '—';
     get('stat-colors').textContent = b ? format.format(design.threads.length) : '—';
     get('stat-jumps').textContent = b ? format.format(b.jumps + b.trims) : '—';
-    const swatches = design?.threads.map(rgb => {
+    const brother = design?.threadReferences?.every(thread => thread.brand === 'Brother' &&
+      thread.chart === 'Embroidery' && thread.name && thread.code);
+    get('thread-heading').textContent = brother ? 'Brother Embroidery thread order' : 'Thread order';
+    const swatches = design?.threads.map((rgb, i) => {
       const hex = hexColor(rgb);
       const li = document.createElement('li'), swatch = document.createElement('span');
       swatch.className = 'swatch'; swatch.style.backgroundColor = hex;
       swatch.setAttribute('aria-hidden', 'true');
-      li.append(swatch, hex);
+      const thread = design.threadReferences?.[i];
+      li.title = hex;
+      li.append(swatch, brother ? `${thread.name} · ${thread.code}` : hex);
       return li;
     }) ?? [];
     get('threads').replaceChildren(...swatches);

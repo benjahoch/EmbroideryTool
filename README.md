@@ -9,7 +9,9 @@ Open [index.html](index.html) in a current version of Edge, Chrome, or Firefox. 
 3. Select **Update stitch preview** after changing settings. Use **Source image**, **Stitches**, and **Show jumps** to check the design, dimensions, and thread order.
 4. Select **Download PES**. Test the design on scrap fabric with the stabilizer you intend to use.
 
-Transparent pixels are skipped. For images with an opaque border, **Remove light edge background** can remove a light neutral backdrop or a baked-in light checkerboard connected to the edge. Turn it off to stitch the background. The stitch preview uses a darker grid to make pale thread easier to see. Lines and tiny details can disappear during digitizing, especially at small sizes. Flat artwork with separated colors works best. The hex swatches describe the file’s thread colors, so choose the physical thread that best matches each swatch.
+Transparent pixels are skipped. For images with an opaque border, **Remove light edge background** can remove a light neutral backdrop or a baked-in light checkerboard connected to the edge. Turn it off to stitch the background. The stitch preview uses a darker grid to make pale thread easier to see. Lines and tiny details can disappear during digitizing, especially at small sizes. Flat artwork with separated colors works best.
+
+New designs use the 61 shades in the Embroidery column of Brother’s *Color Thread Conversion Chart* (pp. 20–21). The preview and PES show the selected thread names and spool codes. Screen colors are approximations sampled from the chart. Use the codes to pick physical threads.
 
 ## Inspect a design
 

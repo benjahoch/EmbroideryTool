@@ -499,7 +499,9 @@ globalThis.Digitizer = (() => {
       for (const stitch of stitches) commands.push(stitch);
       previous = end;
     }
-    return { commands, threads, bounds: Pes.measure(commands), version: '6' };
+    const threadReferences = BrotherThreads.match(threads);
+    return { commands, threads: threadReferences.map(thread => thread.rgb), threadReferences,
+      bounds: Pes.measure(commands), version: '6' };
   }
 
   return { convert };
