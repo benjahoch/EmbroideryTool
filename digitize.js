@@ -171,25 +171,85 @@ globalThis.Digitizer = (() => {
     return { colors, labels: Int16Array.from(keys, key => key < 0 ? -1 : assignments[key]) };
   }
 
-  function cleanSpecks(labels, width, height, area, colorCount) {
+  function visitRegions(labels, width, height, process) {
     const visited = new Uint8Array(labels.length);
-    const boundary = new Uint32Array(colorCount + 1);
     const queue = new Int32Array(labels.length);
     for (let start = 0; start < labels.length; start++) {
       const color = labels[start];
       if (visited[start] || color < 0) continue;
-      boundary.fill(0);
       let length = 1;
       queue[0] = start; visited[start] = 1;
       function visit(i) {
-        if (labels[i] !== color) boundary[labels[i] + 1]++;
-        else if (!visited[i]) { visited[i] = 1; queue[length++] = i; }
+        if (labels[i] === color && !visited[i]) { visited[i] = 1; queue[length++] = i; }
       }
       for (let i = 0; i < length; i++) neighbors(queue[i], width, height, visit);
-      if (length >= area) continue;
-      const best = boundary.indexOf(Math.max(...boundary));
-      for (let i = 0; i < length; i++) labels[queue[i]] = best - 1;
+      process(color, queue.subarray(0, length));
     }
+  }
+
+  function cleanSpecks(labels, width, height, area, colorCount) {
+    const boundary = new Uint32Array(colorCount + 1);
+    visitRegions(labels, width, height, (color, region) => {
+      if (region.length >= area) return;
+      boundary.fill(0);
+      for (const pixel of region) neighbors(pixel, width, height, i => {
+        if (labels[i] !== color) boundary[labels[i] + 1]++;
+      });
+      const best = boundary.indexOf(Math.max(...boundary));
+      for (const pixel of region) labels[pixel] = best - 1;
+    });
+  }
+
+  function splitDetails(labels, width, height, pixelsPerMm, colorCount) {
+    const fills = labels.slice();
+    const details = Array.from({ length: colorCount }, () => []);
+    const member = new Uint8Array(labels.length);
+    const minFillArea = pixelsPerMm ** 2; // 1 mm² at the requested design size.
+    const directions = [[1, 0], [0, 1], [1, 1], [1, -1]];
+    const has = (x, y) => x >= 0 && x < width && y >= 0 && y < height && member[y * width + x];
+    visitRegions(labels, width, height, (color, region) => {
+      if (region.length >= minFillArea) return;
+      for (const pixel of region) {
+        fills[pixel] = -1;
+        member[pixel] = 1;
+      }
+      // A single running line keeps a small accent without back-and-forth fill.
+      let line = null, longest = Math.max(1, pixelsPerMm * 0.35) ** 2;
+      for (const pixel of region) {
+        const x = pixel % width, y = Math.floor(pixel / width);
+        for (const [dx, dy] of directions) {
+          if (has(x - dx, y - dy)) continue;
+          let endX = x, endY = y;
+          while (has(endX + dx, endY + dy)) { endX += dx; endY += dy; }
+          const length = (endX - x) ** 2 + (endY - y) ** 2;
+          if (length < longest) continue;
+          longest = length;
+          line = { start: [x, y], end: [endX, endY] };
+        }
+      }
+      if (line) details[color].push(line);
+      for (const pixel of region) member[pixel] = 0;
+    });
+    return { fills, details };
+  }
+
+  function overlapFill(fills, labels, width, height, color, rank, overlap) {
+    if (!overlap) return fills;
+    const mask = fills.slice();
+    const queue = new Int32Array(labels.length);
+    let head = 0, tail = 0;
+    for (let i = 0; i < mask.length; i++) if (mask[i] === color) queue[tail++] = i;
+    function extend(i) {
+      // The later color will cover the overlap. Stop at the artwork's outline and holes.
+      if (mask[i] === color || labels[i] < 0 || rank[labels[i]] <= rank[color]) return;
+      mask[i] = color;
+      queue[tail++] = i;
+    }
+    for (let depth = 0; depth < overlap && head < tail; depth++) {
+      const end = tail;
+      while (head < end) neighbors(queue[head++], width, height, extend);
+    }
+    return mask;
   }
 
   function getBounds(mask, width, height) {
@@ -254,16 +314,18 @@ globalThis.Digitizer = (() => {
     const across = vertical ? height : width, down = vertical ? width : height;
     const get = vertical ? (x, y) => labels[x * width + y] : (x, y) => labels[y * width + x];
     const paths = [];
-    const step = Math.max(1, spacing * pixelsPerMm);
+    // Sample the mask at pixel centers, but place the rows at their physical spacing.
+    const step = spacing > 0 ? spacing * pixelsPerMm : 1;
     const turnLimit = pixelsPerMm * 5;
     let previous = [];
 
     for (let row = 0; Math.round(row * step) < down; row++) {
-      const y = Math.round(row * step);
+      const y = row * step;
+      const sampleY = Math.round(y);
       const runs = [];
       let start = -1, prevIndex = 0;
       for (let x = 0; x <= across; x++) {
-        if (x < across && get(x, y) === color) {
+        if (x < across && get(x, sampleY) === color) {
           if (start === -1) start = x;
           continue;
         }
@@ -365,7 +427,12 @@ globalThis.Digitizer = (() => {
     const pixelsPerMm = longerSide / settings.size;
     const { labels, colors } = quantize(image, occupied, settings.colors);
     cleanSpecks(labels, width, height, Math.max(2, Math.round(0.20 * pixelsPerMm ** 2)), colors.length);
-    const interior = settings.underlay ? makeInterior(labels, width, height, Math.ceil(0.5 * pixelsPerMm)) : null;
+    const { fills, details } = splitDetails(labels, width, height, pixelsPerMm, colors.length);
+    const interior = settings.underlay ? makeInterior(fills, width, height, Math.ceil(0.5 * pixelsPerMm)) : null;
+    if (interior) visitRegions(interior, width, height, (_, region) => {
+      if (region.length < pixelsPerMm ** 2) for (const pixel of region) interior[pixel] = -1;
+    });
+    const overlap = Math.round((settings.overlap ?? 0.3) * pixelsPerMm);
     const toUnits = 10 / pixelsPerMm;
     const originX = (extent.x0 + extent.x1) / 2, originY = (extent.y0 + extent.y1) / 2;
     const maxStitch = settings.length * 10;
@@ -405,15 +472,21 @@ globalThis.Digitizer = (() => {
       sewTo(...a, color);
     }
 
-    function sewPaths(paths, vertical, color, mask, index) {
+    const point = (x, y) => [(x - originX) * toUnits, (y - originY) * toUnits];
+
+    function fillPaths(mask, index, spacing, vertical) {
+      const at = vertical ? (x, y) => point(y, x) : point;
+      return makePaths(mask, width, height, index, pixelsPerMm, spacing, vertical).map(path =>
+        path.map(({ a, b, y, reverse, waypoint }) => ({
+          start: at(reverse ? b : a, y), end: at(reverse ? a : b, y), turn: waypoint && at(...waypoint)
+        }))
+      );
+    }
+
+    function sewPaths(pending, color, mask, index) {
       layer++;
-      pathCount += paths.length;
+      pathCount += pending.length;
       if (pathCount > 8500) throw new Error('This design has too many disconnected paths. Use fewer colors or simplify the image.');
-      const point = (x, y) => vertical ? [(y - originX) * toUnits, (x - originY) * toUnits] :
-        [(x - originX) * toUnits, (y - originY) * toUnits];
-      const pending = paths.map(path => path.map(({ a, b, y, reverse, waypoint }) => ({
-        start: point(reverse ? b : a, y), end: point(reverse ? a : b, y), turn: waypoint && point(...waypoint)
-      })));
       const get = (x, y) => x >= 0 && x < width && y >= 0 && y < height ? mask[y * width + x] : -1;
       const clear = (x0, y0, x1, y1) => clearBetween(get, index,
         x0 / toUnits + originX, y0 / toUnits + originY, x1 / toUnits + originX, y1 / toUnits + originY);
@@ -427,10 +500,12 @@ globalThis.Digitizer = (() => {
           for (let i = 0; i < pending.length; i++) {
             const rows = pending[i];
             for (let end = 0; end < 2; end++) {
-              const [x, y] = end ? rows.at(-1).end : rows[0].start;
+              const row = end ? rows.at(-1) : rows[0];
+              const [x, y] = end ? row.end : row.start;
               const jump = (x - fromX) ** 2 + (y - fromY) ** 2;
               const limit = connector?.length ?? maxConnector;
-              const route = lastRow && jump < limit ** 2 ? findConnector(clear, fromX, fromY, x, y, limit) : null;
+              const route = lastRow && !lastRow.detail && !row.detail && jump < limit ** 2 ?
+                findConnector(clear, fromX, fromY, x, y, limit) : null;
               if (!route && (connector || jump >= bestJump)) continue;
               next = i; reverse = !!end; connector = route; bestJump = jump;
             }
@@ -438,7 +513,7 @@ globalThis.Digitizer = (() => {
         }
         let [rows] = pending.splice(next, 1);
         if (reverse) {
-          rows = rows.map(({ start, end }, i) => ({ start: end, end: start, turn: rows[i + 1]?.turn })).reverse();
+          rows = rows.map(({ start, end, detail }, i) => ({ start: end, end: start, detail, turn: rows[i + 1]?.turn })).reverse();
         }
 
         if (!connector) {
@@ -466,17 +541,23 @@ globalThis.Digitizer = (() => {
     const counts = new Uint32Array(colors.length);
     for (const color of labels) if (color >= 0) counts[color]++;
     const order = [...counts.keys()].sort((a, b) => counts[b] - counts[a]);
+    const rank = new Uint8Array(order.length);
+    order.forEach((color, i) => { rank[color] = i; });
     for (const index of order) {
       if (!counts[index]) continue;
-      const fill = makePaths(labels, width, height, index, pixelsPerMm, settings.spacing, false);
-      if (!fill.length) continue;
+      const mask = overlapFill(fills, labels, width, height, index, rank, overlap);
+      const fill = fillPaths(mask, index, settings.spacing, false);
+      const small = details[index].map(({ start, end }) => [{
+        start: point(...start).map(Math.round), end: point(...end).map(Math.round), detail: true
+      }]);
+      if (!fill.length && !small.length) continue;
       const color = threads.length;
       threads.push(colors[index]);
-      if (interior) {
-        const underlay = makePaths(interior, width, height, index, pixelsPerMm, Math.max(1.5, settings.spacing * 3), true);
-        sewPaths(underlay, true, color, interior, index);
+      if (interior && fill.length) {
+        const underlay = fillPaths(interior, index, Math.max(0.9, settings.spacing * 3), true);
+        sewPaths(underlay, color, interior, index);
       }
-      sewPaths(fill, false, color, labels, index);
+      sewPaths(fill.concat(small), color, mask, index);
       tack(lastRow.end, lastRow.start, color);
       lastRow = null;
     }

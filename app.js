@@ -16,7 +16,8 @@
     return {
       hoop: get('hoop').value.split(',').map(Number), size: get('size').valueAsNumber,
       colors: get('colors').valueAsNumber, spacing: get('spacing').valueAsNumber,
-      length: get('length').valueAsNumber, removeWhite: get('white').checked, underlay: get('underlay').checked
+      length: get('length').valueAsNumber, overlap: get('overlap').valueAsNumber,
+      removeWhite: get('white').checked, underlay: get('underlay').checked
     };
   }
 
